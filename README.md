@@ -99,7 +99,7 @@ The final confirmation also checks that every ticket is still held by the bookin
 
 ## Idempotency and retries
 
-Every booking request must include an `Idempotency-Key` header. The key has a unique constraint in PostgreSQL. The service also stores a SHA-256 hash of the normalized request, mocked user ID and payment-simulation choice.
+Every booking request must include an `Idempotency-Key` header (called `bookingRequestKey` in the application code). The key has a unique constraint in PostgreSQL. This is the standard idempotency mechanism: repeating the same request returns the original booking instead of creating another one. The service also stores a SHA-256 hash of the normalized request, mocked user ID and payment-simulation choice.
 
 - Repeating the same key and same request returns the existing booking or its current pending state.
 - Reusing a key with a different request returns `409 IDEMPOTENCY_KEY_REUSED`.
@@ -154,28 +154,7 @@ Returns the booking status, requested items, total and ticket IDs when confirmed
 
 ## Git history
 
-The ZIP is a source snapshot and does not contain a Git repository. Before pushing it to GitHub, initialize the repository and set your own commit identity:
-
-```bash
-git init
-git config user.name "Sushan Khatiwada"
-git config user.email "YOUR_GITHUB_EMAIL"
-```
-
-Keep the history in a few meaningful steps rather than making one large final commit:
-
-```bash
-git add backend database
-git commit -m "Add booking API and transactional inventory"
-
-git add frontend
-git commit -m "Build the ticket selection and booking flow"
-
-git add docker-compose.yml README.md .gitignore
-git commit -m "Add Docker setup and project documentation"
-```
-
-Use the email address associated with your own GitHub account.
+The project includes a short Git history with focused commits. The commit author name is set to `Sushan Khatiwada`. Before pushing, set the email address associated with your GitHub account if it differs from the local placeholder, then review the history with `git log --oneline`.
 
 ## Code organization
 
@@ -200,7 +179,7 @@ With multiple API replicas, the maximum possible database connections are approx
 
 ## Testing
 
-The integration test starts a separate API process against a dedicated `tickets_test` database. It checks availability and input validation, 300 concurrent requests for 100 VIP tickets, atomic rollback when one requested tier is short, release after a simulated payment failure, and idempotent retries. The concurrency check verifies that exactly 100 bookings are confirmed, all returned ticket IDs are unique, and no VIP inventory remains available.
+The integration test starts a separate API process against a dedicated `tickets_test` database. It checks availability, invalid input and missing request keys, repeated entries for the same tier, 300 concurrent requests for 100 VIP tickets, atomic rollback when one requested tier is short, release after a simulated payment failure, and idempotent retries. The concurrency check verifies that exactly 100 bookings are confirmed, all returned ticket IDs are unique, and no VIP inventory remains available.
 
 Start PostgreSQL first, then run:
 
