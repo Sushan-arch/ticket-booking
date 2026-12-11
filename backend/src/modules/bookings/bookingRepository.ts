@@ -3,25 +3,25 @@ import { database } from "../../database/pool";
 import type { BookingItem, BookingDetails } from "./bookingTypes";
 
 export class BookingRepository {
-  async findByIdempotencyKey(key: string) {
+  async findByBookingRequestKey(bookingRequestKey: string) {
     const result = await database.query(
       `SELECT id, request_hash, status, total_cents, failure_reason
        FROM bookings WHERE idempotency_key = $1`,
-      [key],
+      [bookingRequestKey],
     );
     return result.rows[0] ?? null;
   }
 
   async createPendingBooking(
     client: PoolClient,
-    booking: { id: string; key: string; requestHash: string; userId: string; items: BookingItem[] },
+    booking: { id: string; bookingRequestKey: string; requestHash: string; userId: string; items: BookingItem[] },
   ): Promise<boolean> {
     const result = await client.query(
       `INSERT INTO bookings (id, idempotency_key, request_hash, user_id, status, total_cents, items)
        VALUES ($1, $2, $3, $4, 'PENDING', 0, $5)
        ON CONFLICT (idempotency_key) DO NOTHING
        RETURNING id`,
-      [booking.id, booking.key, booking.requestHash, booking.userId, JSON.stringify(booking.items)],
+      [booking.id, booking.bookingRequestKey, booking.requestHash, booking.userId, JSON.stringify(booking.items)],
     );
     return result.rowCount === 1;
   }

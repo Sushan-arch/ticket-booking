@@ -3,7 +3,7 @@ import type { TicketTier } from "../../config/ticketTiers";
 export type BookingItem = { tier: TicketTier; quantity: number };
 export type CreateBookingInput = {
   userId: string;
-  idempotencyKey: string;
+  bookingRequestKey: string;
   items: BookingItem[];
   simulatePaymentFailure: boolean;
 };

@@ -8,7 +8,7 @@ type Notice = { kind: "success" | "error" | "pending"; message: string } | null;
 type SelectedQuantities = Record<TicketTier, number>;
 type BookingAttempt = {
   items: BookingRequestItem[];
-  idempotencyKey: string;
+  bookingRequestKey: string;
   simulatePaymentFailure: boolean;
 };
 
@@ -21,7 +21,7 @@ export default function App() {
   const [isBooking, setIsBooking] = useState(false);
   const [simulatePaymentFailure, setSimulatePaymentFailure] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [bookingRequestKey, setBookingRequestKey] = useState(() => crypto.randomUUID());
   const [retryAttempt, setRetryAttempt] = useState<BookingAttempt | null>(null);
 
   const refreshAvailability = useCallback(async () => {
@@ -66,13 +66,13 @@ export default function App() {
         setNotice({ kind: "success", message: `Booking confirmed. Reference ${bookingId.slice(0, 8)}.` });
         setSelectedQuantities(emptySelection);
         setRetryAttempt(null);
-        setIdempotencyKey(crypto.randomUUID());
+        setBookingRequestKey(crypto.randomUUID());
         return;
       }
       if (booking.status === "FAILED") {
         setNotice({ kind: "error", message: "This booking could not be completed. Please start a new booking." });
         setRetryAttempt(null);
-        setIdempotencyKey(crypto.randomUUID());
+        setBookingRequestKey(crypto.randomUUID());
         return;
       }
     }
@@ -88,14 +88,14 @@ export default function App() {
       items: tierOrder
         .filter((tier) => selectedQuantities[tier] > 0)
         .map((tier) => ({ tier, quantity: selectedQuantities[tier] })),
-      idempotencyKey,
+      bookingRequestKey,
       simulatePaymentFailure,
     };
 
     try {
       const result = await bookingApi.createBooking(
         attempt.items,
-        attempt.idempotencyKey,
+        attempt.bookingRequestKey,
         attempt.simulatePaymentFailure,
       );
       if (result.status === "CONFIRMED") {
@@ -105,7 +105,7 @@ export default function App() {
         });
         setSelectedQuantities(emptySelection);
         setRetryAttempt(null);
-        setIdempotencyKey(crypto.randomUUID());
+        setBookingRequestKey(crypto.randomUUID());
       } else if (result.status === "PENDING") {
         setRetryAttempt(attempt);
         setNotice({ kind: "pending", message: "Your booking is still processing. Checking its status…" });
@@ -113,12 +113,12 @@ export default function App() {
       } else if (result.status === "FAILED") {
         setNotice({ kind: "error", message: result.message ?? "The booking could not be completed." });
         setRetryAttempt(null);
-        setIdempotencyKey(crypto.randomUUID());
+        setBookingRequestKey(crypto.randomUUID());
       } else {
         // A validation or inventory conflict is a definite response; no booking was created.
         setRetryAttempt(null);
         if (result.code === "IDEMPOTENCY_KEY_REUSED") {
-          setIdempotencyKey(crypto.randomUUID());
+          setBookingRequestKey(crypto.randomUUID());
         }
         setNotice({ kind: "error", message: result.message ?? "The booking could not be completed." });
       }

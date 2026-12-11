@@ -17,7 +17,7 @@ export class BookingService {
   async createBooking(bookingRequest: Omit<CreateBookingInput, "items"> & { items: unknown }): Promise<CreateBookingResult> {
     const items = validateBookingItems(bookingRequest.items);
     const bookingDetails: CreateBookingInput = { ...bookingRequest, items };
-    const requestFingerprint = this.createRequestFingerprint(bookingDetails);
+    const bookingRequestHash = this.createBookingRequestHash(bookingDetails);
     const bookingId = randomUUID();
     const reservedTickets: Array<{ id: number; priceCents: number }> = [];
     let totalCents = 0;
@@ -27,15 +27,15 @@ export class BookingService {
       await client.query("BEGIN");
       const bookingCreated = await this.bookingRepository.createPendingBooking(client, {
         id: bookingId,
-        key: bookingDetails.idempotencyKey,
-        requestHash: requestFingerprint,
+        bookingRequestKey: bookingDetails.bookingRequestKey,
+        requestHash: bookingRequestHash,
         userId: bookingDetails.userId,
         items,
       });
 
       if (!bookingCreated) {
         await client.query("ROLLBACK");
-        return this.replayBooking(bookingDetails.idempotencyKey, requestFingerprint);
+        return this.replayBooking(bookingDetails.bookingRequestKey, bookingRequestHash);
       }
 
       // Items are normalized into a fixed tier order before acquiring row locks.
@@ -98,12 +98,12 @@ export class BookingService {
     return { ...booking, ticketIds };
   }
 
-  private async replayBooking(idempotencyKey: string, requestFingerprint: string): Promise<CreateBookingResult> {
-    const existingBooking = await this.bookingRepository.findByIdempotencyKey(idempotencyKey);
+  private async replayBooking(bookingRequestKey: string, bookingRequestHash: string): Promise<CreateBookingResult> {
+    const existingBooking = await this.bookingRepository.findByBookingRequestKey(bookingRequestKey);
     if (!existingBooking) {
       throw new ConflictError("The booking request could not be retrieved. Please retry with the same key.");
     }
-    if (existingBooking.request_hash !== requestFingerprint) {
+    if (existingBooking.request_hash !== bookingRequestHash) {
       throw new ConflictError(
         "This Idempotency-Key has already been used for a different booking request.",
         "IDEMPOTENCY_KEY_REUSED",
@@ -114,7 +114,7 @@ export class BookingService {
       await this.bookingRepository.expireBookingIfHoldHasExpired(existingBooking.id);
     }
 
-    const currentBooking = await this.bookingRepository.findByIdempotencyKey(idempotencyKey);
+    const currentBooking = await this.bookingRepository.findByBookingRequestKey(bookingRequestKey);
     if (!currentBooking) {
       throw new ConflictError("The booking request could not be retrieved. Please retry with the same key.");
     }
@@ -148,7 +148,7 @@ export class BookingService {
     };
   }
 
-  private createRequestFingerprint(bookingDetails: CreateBookingInput): string {
+  private createBookingRequestHash(bookingDetails: CreateBookingInput): string {
     const canonicalRequest = JSON.stringify({
       userId: bookingDetails.userId,
       items: bookingDetails.items,

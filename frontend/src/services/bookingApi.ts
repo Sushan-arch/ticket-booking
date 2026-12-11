@@ -60,14 +60,14 @@ export const bookingApi = {
 
   async createBooking(
     items: BookingRequestItem[],
-    idempotencyKey: string,
+    bookingRequestKey: string,
     simulatePaymentFailure: boolean,
   ): Promise<BookingResponse> {
     const response = await fetch("/api/bookings", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Idempotency-Key": idempotencyKey,
+        "Idempotency-Key": bookingRequestKey,
         "X-User-Id": "demo-user",
       },
       body: JSON.stringify({ items, simulatePaymentFailure }),

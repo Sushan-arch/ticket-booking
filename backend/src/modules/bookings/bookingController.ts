@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { validateIdempotencyKey } from "./bookingValidator";
+import { validateBookingRequestKey } from "./bookingValidator";
 import { ValidationError } from "../../common/errors/AppError";
 import { BookingService } from "./bookingService";
 
@@ -7,7 +7,7 @@ export class BookingController {
   constructor(private readonly bookingService: BookingService) {}
 
   async createBooking(request: Request, response: Response): Promise<void> {
-    const idempotencyKey = validateIdempotencyKey(request.header("Idempotency-Key"));
+    const bookingRequestKey = validateBookingRequestKey(request.header("Idempotency-Key"));
     const userId = request.header("X-User-Id")?.trim() || "demo-user";
     if (userId.length > 120) {
       response.status(400).json({ code: "VALIDATION_ERROR", message: "User identifier is too long." });
@@ -20,7 +20,7 @@ export class BookingController {
 
     const result = await this.bookingService.createBooking({
       userId,
-      idempotencyKey,
+      bookingRequestKey,
       items: request.body?.items,
       simulatePaymentFailure: request.body?.simulatePaymentFailure === true,
     });
