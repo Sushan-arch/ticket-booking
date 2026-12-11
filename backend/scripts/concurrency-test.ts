@@ -60,7 +60,7 @@ async function resetInventory(inventory: Partial<Record<TicketTier, number>>): P
 }
 
 async function createBooking(
-  idempotencyKey: string,
+  bookingRequestKey: string,
   items: BookingRequestItem[],
   simulatePaymentFailure = false,
 ): Promise<{ statusCode: number; body: BookingResponse }> {
@@ -68,7 +68,7 @@ async function createBooking(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Idempotency-Key": idempotencyKey,
+      "Idempotency-Key": bookingRequestKey,
       "X-User-Id": "concurrency-test-user",
     },
     body: JSON.stringify({ items, simulatePaymentFailure }),
@@ -127,7 +127,35 @@ async function testAvailabilityAndValidation(): Promise<void> {
     throw new Error("Validation test failed. An invalid quantity was not rejected before booking.");
   }
 
-  console.log("PASS: availability returns all ticket tiers and prices, and invalid quantities are rejected.");
+  const missingKeyRequest = await fetch(`${testApiUrl}/api/bookings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items: [{ tier: "VIP", quantity: 1 }] }),
+  });
+  if (missingKeyRequest.status !== 400) {
+    throw new Error("Validation test failed. A booking without an Idempotency-Key was accepted.");
+  }
+
+  console.log("PASS: availability returns all ticket tiers and prices; invalid quantities and missing request keys are rejected.");
+}
+
+async function testDuplicateTierEntries(): Promise<void> {
+  await resetInventory({ VIP: 2 });
+
+  const result = await createBooking("duplicate-tier-entry-test", [
+    { tier: "VIP", quantity: 1 },
+    { tier: "VIP", quantity: 1 },
+  ]);
+
+  if (
+    result.statusCode !== 201 ||
+    result.body.status !== "CONFIRMED" ||
+    result.body.ticketIds?.length !== 2
+  ) {
+    throw new Error("Duplicate-tier test failed. Repeated entries for one tier were not combined correctly.");
+  }
+
+  console.log("PASS: repeated entries for the same ticket tier are combined into one booking.");
 }
 
 async function testConcurrentInventory(): Promise<void> {
@@ -210,13 +238,13 @@ async function testPaymentFailureReleasesTickets(): Promise<void> {
   console.log("PASS: a simulated payment failure marks the booking failed and releases its ticket.");
 }
 
-async function testIdempotentRetries(): Promise<void> {
+async function testBookingRequestRetries(): Promise<void> {
   await resetInventory({ VIP: 1, GA: 1 });
 
-  const idempotencyKey = "same-request-idempotency-test";
+  const bookingRequestKey = "same-request-idempotency-test";
   const [firstAttempt, retryAttempt] = await Promise.all([
-    createBooking(idempotencyKey, [{ tier: "VIP", quantity: 1 }]),
-    createBooking(idempotencyKey, [{ tier: "VIP", quantity: 1 }]),
+    createBooking(bookingRequestKey, [{ tier: "VIP", quantity: 1 }]),
+    createBooking(bookingRequestKey, [{ tier: "VIP", quantity: 1 }]),
   ]);
 
   if (
@@ -225,10 +253,10 @@ async function testIdempotentRetries(): Promise<void> {
     ![201, 202].includes(firstAttempt.statusCode) ||
     ![201, 202].includes(retryAttempt.statusCode)
   ) {
-    throw new Error("Idempotency test failed. Concurrent retries did not resolve to the same booking.");
+    throw new Error("Booking retry test failed. Concurrent retries did not resolve to the same booking.");
   }
 
-  const keyReuse = await createBooking(idempotencyKey, [{ tier: "GA", quantity: 1 }]);
+  const keyReuse = await createBooking(bookingRequestKey, [{ tier: "GA", quantity: 1 }]);
   const bookingCount = await testDatabase.query("SELECT count(*)::int AS count FROM bookings");
   const soldTicketCount = await testDatabase.query(
     "SELECT count(*)::int AS count FROM tickets WHERE status = 'SOLD'",
@@ -240,7 +268,7 @@ async function testIdempotentRetries(): Promise<void> {
     bookingCount.rows[0].count !== 1 ||
     soldTicketCount.rows[0].count !== 1
   ) {
-    throw new Error("Idempotency test failed. Reusing a key created a second booking or was not rejected.");
+    throw new Error("Booking retry test failed. Reusing a key created a second booking or was not rejected.");
   }
 
   console.log("PASS: concurrent retries return the same booking, and a reused key with a different payload is rejected.");
@@ -264,10 +292,11 @@ async function main(): Promise<void> {
 
     await waitForApi();
     await testAvailabilityAndValidation();
+    await testDuplicateTierEntries();
     await testConcurrentInventory();
     await testMultiTierRollback();
     await testPaymentFailureReleasesTickets();
-    await testIdempotentRetries();
+    await testBookingRequestRetries();
     console.log("All booking integration checks passed.");
   } finally {
     const runningServer = testServer;
